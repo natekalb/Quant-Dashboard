@@ -141,6 +141,48 @@ def numeric_columns(df):
     return found
 
 
+def find_ohlc_columns(df, value_col):
+    """Return {open, high, low, close} column names if all four exist
+    as exact column names, else None. Exact match only, so open_time_ms
+    is not mistaken for open."""
+    lower = {str(c).lower(): c for c in df.columns}
+    close_col = value_col if "close" in str(value_col).lower() else lower.get("close")
+    cols = {
+        "open": lower.get("open"),
+        "high": lower.get("high"),
+        "low": lower.get("low"),
+        "close": close_col,
+    }
+    return cols if all(cols.values()) else None
+
+
+def render_candles(chart_df):
+    """Draw a Plotly candlestick chart. Returns False if Plotly is not
+    installed, in which case the caller falls back to a line chart."""
+    try:
+        import plotly.graph_objects as go
+    except ImportError:
+        return False
+    fig = go.Figure(data=[go.Candlestick(
+        x=chart_df["time"],
+        open=chart_df["open"], high=chart_df["high"],
+        low=chart_df["low"], close=chart_df["close"],
+        increasing_line_color="#22C55E", decreasing_line_color="#EF4444",
+        increasing_fillcolor="#22C55E", decreasing_fillcolor="#EF4444",
+    )])
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="#0B0F14", plot_bgcolor="#0B0F14",
+        xaxis_rangeslider_visible=False, height=400,
+        margin=dict(l=10, r=10, t=10, b=10),
+        xaxis=dict(title=""),
+        yaxis=dict(title=""),
+        showlegend=False,
+    )
+    st.plotly_chart(fig, use_container_width=True)
+    return True
+
+
 # Keyword proxy for the crypto mentioned in a headline/summary. Stored
 # classifications are used first when a table has them; this is only the
 # fallback, and it is labelled as such in the News panel. Word boundaries
@@ -229,6 +271,31 @@ with st.sidebar:
     else:
         social_text_col = social_time_col = None
 
+# --- Market: OHLC / candlestick support --------------------------------------
+market_ohlc_cols = find_ohlc_columns(market_df, market_value_col) if market_table != "(none)" and not market_df.empty and market_value_col else None
+
+
+def build_market_chart(df):
+    """One filtered frame for the Market chart, with time/value (close)
+    plus open/high/low/close when the table has them."""
+    times = parse_time(df[market_time_col])
+    if market_ohlc_cols:
+        data = {"time": times}
+        for key, col in market_ohlc_cols.items():
+            data[key] = pd.to_numeric(df[col], errors="coerce")
+        chart = pd.DataFrame(data).dropna().sort_values("time")
+        if chart.empty:
+            return chart
+        chart = chart.groupby("time", as_index=False).mean().sort_values("time")
+        chart["value"] = chart["close"]
+        return chart
+    vals = pd.to_numeric(df[market_value_col], errors="coerce")
+    chart = pd.DataFrame({"time": times, "value": vals}).dropna().sort_values("time")
+    if chart.empty:
+        return chart
+    return chart.groupby("time", as_index=False)["value"].mean().sort_values("time")
+
+
 # --- Market: select one asset by default (no averaging BTC + ETH) -----------
 market_chart_df = pd.DataFrame()
 market_latest = market_change = None
@@ -258,11 +325,8 @@ elif market_table != "(none)" and not market_df.empty and market_time_col and ma
         market_interval_choice = st.session_state.get("market_interval_filter", _default_interval)
         if market_interval_choice != "All":
             market_selected = market_selected[market_selected[market_interval_col].astype(str) == market_interval_choice]
-    times = parse_time(market_selected[market_time_col])
-    vals = pd.to_numeric(market_selected[market_value_col], errors="coerce")
-    market_chart_df = pd.DataFrame({"time": times, "value": vals}).dropna().sort_values("time")
+    market_chart_df = build_market_chart(market_selected)
     if not market_chart_df.empty:
-        market_chart_df = market_chart_df.groupby("time", as_index=False)["value"].mean().sort_values("time")
         market_latest = float(market_chart_df["value"].iloc[-1])
         first_val = float(market_chart_df["value"].iloc[0])
         if len(market_chart_df) > 1 and first_val != 0:
@@ -345,15 +409,18 @@ with left:
                 _sel = _sel[_sel[market_asset_col].astype(str) == market_asset_choice]
             if market_interval_col and market_interval_choice != "All":
                 _sel = _sel[_sel[market_interval_col].astype(str) == market_interval_choice]
-            _times = parse_time(_sel[market_time_col])
-            _vals = pd.to_numeric(_sel[market_value_col], errors="coerce")
-            _chart = pd.DataFrame({"time": _times, "value": _vals}).dropna().sort_values("time")
+            _chart = build_market_chart(_sel)
             if not _chart.empty:
-                market_chart_df = _chart.groupby("time", as_index=False)["value"].mean().sort_values("time")
+                market_chart_df = _chart
                 market_latest = float(market_chart_df["value"].iloc[-1])
                 _first = float(market_chart_df["value"].iloc[0])
                 market_change = (market_latest / _first - 1) * 100 if len(market_chart_df) > 1 and _first != 0 else None
-        st.line_chart(market_chart_df.set_index("time")["value"])
+        if market_ohlc_cols and {"open", "high", "low", "close"}.issubset(market_chart_df.columns):
+            if not render_candles(market_chart_df):
+                st.caption("Install plotly (`pip install plotly`) for candlesticks — showing a line chart instead.")
+                st.line_chart(market_chart_df.set_index("time")["value"])
+        else:
+            st.line_chart(market_chart_df.set_index("time")["value"])
         _interval_txt = f" · interval {market_interval_choice}" if market_interval_values else ""
         st.caption(f"{len(market_chart_df):,} chart observations · {market_value_col} vs {market_time_col}{_interval_txt} · Showing up to {len(market_df):,} rows.")
 
