@@ -9,7 +9,7 @@ import streamlit as st
 
 # --- Dark trading-terminal theme -------------------------------------------
 st.set_page_config(
-    page_title="Quant Research Dashboard",
+    page_title="Iceberg Terminal - News & Social Sentiment",
     layout="wide",
     initial_sidebar_state="expanded",
 )
