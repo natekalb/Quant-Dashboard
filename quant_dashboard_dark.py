@@ -213,7 +213,7 @@ def news_asset_tags(title, summary, stored=None):
 
 
 # --- Sidebar: database + data sources --------------------------------------
-st.sidebar.markdown("### ◆ QUANT TERMINAL")
+st.sidebar.markdown("### ◆ ICEBERG TERMINAL")
 DB_PATH = st.sidebar.text_input("SQLite database file", "quant_project.db")
 if st.sidebar.button("Refresh data"):
     st.cache_data.clear()
