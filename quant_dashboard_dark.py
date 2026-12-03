@@ -363,7 +363,7 @@ st.markdown(
     '<span class="term-badge term-badge-red">NO TRADING · NO EXECUTION</span></div>',
     unsafe_allow_html=True,
 )
-st.title("AI News & Social Sentiment Quant Trader")
+st.title("Iceberg Terminal - AI News & Social Sentiment")
 st.caption("Local research dashboard · Public-data project · Dark terminal view")
 
 # --- Overview: KPI strip -----------------------------------------------------
